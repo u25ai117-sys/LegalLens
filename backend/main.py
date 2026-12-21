@@ -40,6 +40,8 @@ Base.metadata.create_all(bind=engine)
 
 load_dotenv()
 
+print("GEMINI API KEY LOADED:", bool(os.getenv("GEMINI_API_KEY")))
+
 SECRET_KEY = os.getenv("JWT_SECRET_KEY")
 
 if not SECRET_KEY or SECRET_KEY == "replace_this_with_a_long_random_secret":
