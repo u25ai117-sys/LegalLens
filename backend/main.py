@@ -5,6 +5,7 @@ import asyncio
 import jwt
 import fitz
 
+from groq import Groq
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from urllib.request import Request, urlopen
@@ -169,55 +170,40 @@ app.add_middleware(
 
 
 
+
 def ask_ollama(prompt: str):
 
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = os.getenv("GROQ_API_KEY")
 
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="Gemini API key is not configured."
+            detail="Groq API key is not configured."
         )
-
-    data = json.dumps({
-        "contents": [
-            {
-                "parts": [
-                    {"text": prompt}
-                ]
-            }
-        ]
-    }).encode("utf-8")
-
-    request = Request(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + api_key,
-        data=data,
-        headers={"Content-Type": "application/json"}
-    )
 
     try:
-        with urlopen(request, timeout=180) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        client = Groq(api_key=api_key)
 
-        return result["candidates"][0]["content"]["parts"][0]["text"]
-
-    except HTTPError as e:
-        error_details = e.read().decode("utf-8", errors="replace")
-
-        print("GEMINI ERROR STATUS:", e.code)
-        print("GEMINI ERROR DETAILS:", error_details)
-
-        raise HTTPException(
-            status_code=503,
-            detail=f"Gemini API error ({e.code}): {error_details}"
+        completion = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=[
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ],
+            temperature=0.2,
+            max_completion_tokens=4096
         )
 
+        return completion.choices[0].message.content
+
     except Exception as e:
-        print("GEMINI UNEXPECTED ERROR:", str(e))
+        print("GROQ API ERROR:", str(e))
 
         raise HTTPException(
             status_code=503,
-            detail=f"Gemini AI processing failed: {str(e)}"
+            detail=f"Groq AI processing failed: {str(e)}"
         )
 
 
