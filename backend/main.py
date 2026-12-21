@@ -190,7 +190,7 @@ def ask_ollama(prompt: str):
     }).encode("utf-8")
 
     request = Request(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent?key=" + api_key,
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + api_key,
         data=data,
         headers={"Content-Type": "application/json"}
     )
