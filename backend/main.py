@@ -164,16 +164,29 @@ app.add_middleware(
 # OLLAMA AI HELPER
 # =========================================
 
+
 def ask_ollama(prompt: str):
 
+    api_key = os.getenv("GEMINI_API_KEY")
+
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Gemini API key is not configured."
+        )
+
     data = json.dumps({
-        "model": "qwen2.5:3b",
-        "prompt": prompt,
-        "stream": False
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt}
+                ]
+            }
+        ]
     }).encode("utf-8")
 
     request = Request(
-        "http://localhost:11434/api/generate",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent?key=" + api_key,
         data=data,
         headers={"Content-Type": "application/json"}
     )
@@ -182,13 +195,14 @@ def ask_ollama(prompt: str):
         with urlopen(request, timeout=180) as response:
             result = json.loads(response.read().decode("utf-8"))
 
-        return result["response"]
+        return result["candidates"][0]["content"]["parts"][0]["text"]
 
     except Exception as e:
         raise HTTPException(
             status_code=503,
-            detail=f"AI processing failed: {str(e)}"
+            detail=f"Gemini AI processing failed: {str(e)}"
         )
+
 
 
 # =========================================
