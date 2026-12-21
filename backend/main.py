@@ -8,6 +8,7 @@ import fitz
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 from fastapi import (
     FastAPI,
@@ -167,6 +168,7 @@ app.add_middleware(
 # =========================================
 
 
+
 def ask_ollama(prompt: str):
 
     api_key = os.getenv("GEMINI_API_KEY")
@@ -199,11 +201,25 @@ def ask_ollama(prompt: str):
 
         return result["candidates"][0]["content"]["parts"][0]["text"]
 
+    except HTTPError as e:
+        error_details = e.read().decode("utf-8", errors="replace")
+
+        print("GEMINI ERROR STATUS:", e.code)
+        print("GEMINI ERROR DETAILS:", error_details)
+
+        raise HTTPException(
+            status_code=503,
+            detail=f"Gemini API error ({e.code}): {error_details}"
+        )
+
     except Exception as e:
+        print("GEMINI UNEXPECTED ERROR:", str(e))
+
         raise HTTPException(
             status_code=503,
             detail=f"Gemini AI processing failed: {str(e)}"
         )
+
 
 
 
