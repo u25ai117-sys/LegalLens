@@ -1,5 +1,5 @@
 
-from sqlalchemy import Column, ForeignKey, Integer, String, DateTime, Text
+from sqlalchemy import Column, ForeignKey, Integer, String, DateTime, Text, Boolean
 from sqlalchemy.sql import func
 
 from database import Base
@@ -57,5 +57,25 @@ class ChatMessage(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
 
     contract_id = Column(Integer, ForeignKey("contracts.id"), nullable=False)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# AI Agent API Keys database table
+class AgentAPIKey(Base):
+
+    __tablename__ = "agent_api_keys"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+
+    key_name = Column(String(100), nullable=False, default="My AI Agent")
+
+    key_hash = Column(String(64), unique=True, index=True, nullable=False)
+
+    key_prefix = Column(String(16), nullable=False)
+
+    is_active = Column(Boolean, default=True, nullable=False)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())

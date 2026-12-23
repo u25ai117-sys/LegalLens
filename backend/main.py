@@ -4,7 +4,9 @@ import json
 import asyncio
 import jwt
 import fitz
-
+import secrets
+import hashlib
+import hmac
 from groq import Groq
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -29,8 +31,7 @@ from pwdlib import PasswordHash
 from dotenv import load_dotenv
 
 from database import SessionLocal, engine, Base
-from models import User, Contract, ChatMessage
-
+from models import User, Contract, ChatMessage, AgentAPIKey
 # =========================================
 # CREATE DATABASE TABLES
 # =========================================
@@ -53,6 +54,22 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
 password_hash = PasswordHash.recommended()
+
+# =========================================
+# AI AGENT API KEY SECURITY
+# =========================================
+
+def generate_agent_api_key():
+
+    raw_key = "ll_" + secrets.token_urlsafe(32)
+
+    key_hash = hashlib.sha256(
+        raw_key.encode()
+    ).hexdigest()
+
+    key_prefix = raw_key[:12]
+
+    return raw_key, key_hash, key_prefix
 
 oauth2_scheme = HTTPBearer()
 
@@ -139,6 +156,125 @@ def get_current_user(
         )
 
     return user
+
+
+
+# =========================================
+# AI AGENT API KEY AUTHENTICATION
+# =========================================
+
+def get_current_agent_user(
+    credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme),
+    db: Session = Depends(get_db)
+):
+
+    api_key = credentials.credentials
+
+    if not api_key.startswith("ll_"):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid AI agent API key."
+        )
+
+    key_hash = hashlib.sha256(
+        api_key.encode()
+    ).hexdigest()
+
+    stored_key = db.query(AgentAPIKey).filter(
+        AgentAPIKey.key_hash == key_hash,
+        AgentAPIKey.is_active == True
+    ).first()
+
+    if not stored_key:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or revoked AI agent API key."
+        )
+
+    user = db.query(User).filter(
+        User.id == stored_key.user_id
+    ).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Associated user account not found."
+        )
+
+    return user
+
+
+
+
+# =========================================
+# COMBINED USER AND AI AGENT AUTHENTICATION
+# =========================================
+
+def get_authenticated_user(
+    credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme),
+    db: Session = Depends(get_db)
+):
+
+    token = credentials.credentials
+
+    # Check whether this is an AI agent API key
+    if token.startswith("ll_"):
+
+        key_hash = hashlib.sha256(
+            token.encode()
+        ).hexdigest()
+
+        stored_key = db.query(AgentAPIKey).filter(
+            AgentAPIKey.key_hash == key_hash,
+            AgentAPIKey.is_active == True
+        ).first()
+
+        if not stored_key:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid or revoked AI agent API key."
+            )
+
+        user = db.query(User).filter(
+            User.id == stored_key.user_id
+        ).first()
+
+        if not user:
+            raise HTTPException(
+                status_code=401,
+                detail="Associated user account not found."
+            )
+
+        return user
+
+    # Otherwise, validate the existing JWT login token
+    try:
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM]
+        )
+
+        user_id = int(payload.get("sub"))
+
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired authentication token."
+        )
+
+    user = db.query(User).filter(
+        User.id == user_id
+    ).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="User not found."
+        )
+
+    return user
+
 
 
 # =========================================
@@ -377,7 +513,7 @@ class ContractQuestion(BaseModel):
 @app.post("/ask-contract")
 async def ask_contract(
     data: ContractQuestion,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db)
 ):
 
@@ -442,7 +578,7 @@ async def ask_contract(
 @app.get("/chat-history/{contract_id}")
 def get_chat_history(
     contract_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db)
 ):
 
@@ -513,7 +649,7 @@ def health():
 @app.post("/upload-contract")
 async def upload_contract(
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_authenticated_user),
     db: Session = Depends(get_db)
 ):
 
@@ -727,6 +863,137 @@ def delete_contract(
         "contract_id": contract_id
     }
 
+
+
+# =========================================
+# AGENT API KEY REQUEST MODEL
+# =========================================
+
+class AgentAPIKeyRequest(BaseModel):
+    key_name: str = "My AI Agent"
+
+
+# =========================================
+# CREATE AI AGENT API KEY
+# =========================================
+
+@app.post("/agent-api-keys")
+def create_agent_api_key(
+    data: AgentAPIKeyRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+
+    key_name = data.key_name.strip()
+
+    if not key_name or len(key_name) > 100:
+        raise HTTPException(
+            status_code=400,
+            detail="Key name must contain 1 to 100 characters."
+        )
+
+    raw_key, key_hash, key_prefix = generate_agent_api_key()
+
+    new_key = AgentAPIKey(
+        user_id=current_user.id,
+        key_name=key_name,
+        key_hash=key_hash,
+        key_prefix=key_prefix,
+        is_active=True
+    )
+
+    try:
+        db.add(new_key)
+        db.commit()
+        db.refresh(new_key)
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not create API key."
+        )
+
+    return {
+        "message": "API key created successfully!",
+        "api_key": raw_key,
+        "key_id": new_key.id,
+        "key_name": new_key.key_name,
+        "warning": "Save this API key securely. It will not be displayed again."
+    }
+
+
+
+
+# =========================================
+# LIST USER AI AGENT API KEYS
+# =========================================
+
+@app.get("/agent-api-keys")
+def list_agent_api_keys(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+
+    keys = db.query(AgentAPIKey).filter(
+        AgentAPIKey.user_id == current_user.id
+    ).order_by(
+        AgentAPIKey.created_at.desc()
+    ).all()
+
+    return {
+        "total_keys": len(keys),
+        "api_keys": [
+            {
+                "id": key.id,
+                "key_name": key.key_name,
+                "key_prefix": key.key_prefix,
+                "is_active": key.is_active,
+                "created_at": key.created_at
+            }
+            for key in keys
+        ]
+    }
+
+
+
+
+# =========================================
+# REVOKE AI AGENT API KEY
+# =========================================
+
+@app.delete("/agent-api-keys/{key_id}")
+def revoke_agent_api_key(
+    key_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+
+    stored_key = db.query(AgentAPIKey).filter(
+        AgentAPIKey.id == key_id,
+        AgentAPIKey.user_id == current_user.id
+    ).first()
+
+    if not stored_key:
+        raise HTTPException(
+            status_code=404,
+            detail="API key not found."
+        )
+
+    if not stored_key.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail="API key is already revoked."
+        )
+
+    stored_key.is_active = False
+
+    db.commit()
+
+    return {
+        "message": "API key revoked successfully!",
+        "key_id": stored_key.id
+    }
 
 
 
