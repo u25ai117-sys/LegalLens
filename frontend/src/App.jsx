@@ -2,12 +2,14 @@
 import { useState } from 'react'
 import { jsPDF } from 'jspdf'
 import './App.css'
+import PublicHome from './PublicHome'
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 
 function App() {
   const [token, setToken] = useState('')
   const [user, setUser] = useState(null)
   const [authMode, setAuthMode] = useState('login')
+  const [showAuth, setShowAuth] = useState(false)
 
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
@@ -199,7 +201,7 @@ function App() {
     }
   }
 
-  // DOWNLOAD CONTRACT ANALYSIS AS PDF
+// DOWNLOAD CONTRACT ANALYSIS AS PDF
 function handleDownloadPDF() {
   const doc = new jsPDF()
 
@@ -224,11 +226,18 @@ function handleDownloadPDF() {
     timeZone: 'Asia/Kolkata'
   })
 
+  // Find the currently selected saved contract.
+  const activeContractId = viewingContractId || currentContractId
+
+  const savedContract = myContracts.find(
+    contract =>
+      Number(contract.contract_id ?? contract.id) ===
+      Number(activeContractId)
+  )
+
   const reportFilename =
     selectedFile?.name ||
-    myContracts.find(
-      contract => Number(contract.id) === Number(viewingContractId)
-    )?.filename ||
+    savedContract?.filename ||
     'Contract analysis'
 
   let y = 30
@@ -243,11 +252,13 @@ function handleDownloadPDF() {
   doc.setFillColor(...colors.purple)
   doc.rect(0, 0, 12, pageHeight, 'F')
 
+  doc.setCharSpace(0)
   doc.setTextColor(255, 255, 255)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(32)
   doc.text('LegalLens', margin, 65)
 
+  doc.setCharSpace(0)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(16)
   doc.text('AI Contract Analysis Report', margin, 80)
@@ -256,16 +267,18 @@ function handleDownloadPDF() {
   doc.setLineWidth(0.7)
   doc.line(margin, 95, pageWidth - margin, 95)
 
+  doc.setCharSpace(0)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(11)
   doc.text('CONTRACT DETAILS', margin, 120)
 
+  doc.setCharSpace(0)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(10)
 
   const filenameLines = doc.splitTextToSize(
     reportFilename,
-    contentWidth - 5
+    contentWidth - 35
   )
 
   doc.text('Filename:', margin, 135)
@@ -273,6 +286,7 @@ function handleDownloadPDF() {
 
   const filenameHeight = filenameLines.length * 6
 
+  doc.setCharSpace(0)
   doc.text(
     `Generated on: ${generatedDate}`,
     margin,
@@ -282,12 +296,14 @@ function handleDownloadPDF() {
   doc.setFontSize(9)
   doc.setTextColor(205, 205, 220)
 
+  doc.setCharSpace(0)
   doc.text(
     'Prepared using AI-powered contract analysis',
     margin,
     pageHeight - 35
   )
 
+  doc.setCharSpace(0)
   doc.text(
     'LegalLens | Contract Analysis',
     margin,
@@ -329,6 +345,7 @@ function handleDownloadPDF() {
     doc.setFillColor(...colors.purple)
     doc.rect(margin, y - 7, 2, 13, 'F')
 
+    doc.setCharSpace(0)
     doc.setTextColor(...colors.navy)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(12)
@@ -343,25 +360,269 @@ function handleDownloadPDF() {
   // --------------------------------
 
   function addContent(content) {
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(10)
-    doc.setTextColor(...colors.dark)
+    const text = String(content || 'No information available.')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>\s*<p>/gi, '\n\n')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/<[^>]*>/g, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/₹/g, 'INR ')
 
-    const text = content
-      ? String(content)
-      : 'No information available.'
+    const lines = text.split('\n')
+    const lineHeight = 5
+    const bulletIndent = 5
 
-    const lines = doc.splitTextToSize(text, contentWidth)
-    const lineHeight = 5.5
+    let tableHeaders = null
 
-    lines.forEach(line => {
-      checkPageSpace(lineHeight)
+    function cleanText(value) {
+      return value
+        .replace(/\*\*/g, '')
+        .replace(/__/g, '')
+        .replace(/`/g, '')
+        .trim()
+    }
 
-      doc.text(line, margin, y)
-      y += lineHeight
+    function writeLine(value, options = {}) {
+      const {
+        bold = false,
+        indent = 0,
+        color = colors.dark,
+        fontSize = 9.5
+      } = options
+
+      doc.setCharSpace(0)
+      doc.setFont('helvetica', bold ? 'bold' : 'normal')
+      doc.setFontSize(fontSize)
+      doc.setTextColor(...color)
+
+      const wrapped = doc.splitTextToSize(
+        cleanText(value),
+        contentWidth - indent
+      )
+
+      wrapped.forEach(line => {
+        checkPageSpace(lineHeight + 1)
+
+        doc.setCharSpace(0)
+        doc.setFont('helvetica', bold ? 'bold' : 'normal')
+        doc.setFontSize(fontSize)
+        doc.setTextColor(...color)
+
+        doc.text(line, margin + indent, y)
+
+        y += lineHeight
+      })
+    }
+
+    // --------------------------------
+    // TABLE RENDERING
+    // --------------------------------
+
+    function renderTableRow(cells) {
+      if (!tableHeaders) {
+        tableHeaders = cells
+
+        const headingText = cells.join('  |  ')
+
+        const headingLines = doc.splitTextToSize(
+          headingText,
+          contentWidth - 8
+        )
+
+        const headerHeight = headingLines.length * 4.5 + 6
+
+        checkPageSpace(headerHeight + 4)
+
+        doc.setFillColor(...colors.light)
+
+        doc.roundedRect(
+          margin,
+          y - 3,
+          contentWidth,
+          headerHeight,
+          2,
+          2,
+          'F'
+        )
+
+        doc.setCharSpace(0)
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(8)
+        doc.setTextColor(...colors.navy)
+
+        doc.text(
+          headingLines,
+          margin + 4,
+          y + 2
+        )
+
+        y += headerHeight + 3
+
+        return
+      }
+
+      const preparedCells = cells.map((cell, index) => {
+        const label =
+          tableHeaders[index] || `Detail ${index + 1}`
+
+        const value = cleanText(cell)
+
+        doc.setCharSpace(0)
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(8.5)
+
+        const safeWidth = Math.max(20, contentWidth - 14)
+
+        const wrapped = doc.splitTextToSize(
+          value,
+          safeWidth
+        )
+
+        return { label, wrapped }
+      })
+
+      const cardHeight = preparedCells.reduce(
+        (total, cell) =>
+          total + 4 + cell.wrapped.length * 4.5 + 3,
+        5
+      )
+
+      checkPageSpace(cardHeight + 5)
+
+      doc.setFillColor(250, 250, 253)
+
+      doc.roundedRect(
+        margin,
+        y - 3,
+        contentWidth,
+        cardHeight,
+        2,
+        2,
+        'F'
+      )
+
+      let cellY = y + 2
+
+      preparedCells.forEach(cell => {
+        doc.setCharSpace(0)
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(8)
+        doc.setTextColor(...colors.purple)
+
+        doc.text(
+          cell.label,
+          margin + 4,
+          cellY
+        )
+
+        cellY += 4
+
+        doc.setCharSpace(0)
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(8.5)
+        doc.setTextColor(...colors.dark)
+
+        doc.text(
+          cell.wrapped,
+          margin + 4,
+          cellY
+        )
+
+        cellY += cell.wrapped.length * 4.5 + 3
+      })
+
+      y += cardHeight + 4
+    }
+
+    // --------------------------------
+    // PROCESS CONTENT LINES
+    // --------------------------------
+
+    lines.forEach(rawLine => {
+      const line = rawLine.trim()
+
+      if (!line) {
+        y += 2
+        return
+      }
+
+      // Ignore Markdown table separator rows.
+      if (/^\|?[\s:-]+\|[\s|:-]*$/.test(line)) {
+        return
+      }
+
+      // Markdown tables.
+      if (line.includes('|')) {
+        const cells = line
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map(cell => cleanText(cell))
+
+        renderTableRow(cells)
+
+        return
+      }
+
+      tableHeaders = null
+
+      // Subheadings.
+      if (/^###\s/.test(line)) {
+        y += 2
+
+        writeLine(
+          line.replace(/^###\s*/, ''),
+          {
+            bold: true,
+            color: colors.purple
+          }
+        )
+
+        y += 2
+        return
+      }
+
+      // Main Markdown headings.
+      if (/^#{1,2}\s/.test(line)) {
+        y += 3
+
+        writeLine(
+          line.replace(/^#{1,2}\s*/, ''),
+          {
+            bold: true,
+            color: colors.navy,
+            fontSize: 10
+          }
+        )
+
+        y += 3
+        return
+      }
+
+      // Bullet points.
+      if (/^[-*•]\s/.test(line)) {
+        writeLine(
+          '- ' + line.replace(/^[-*•]\s*/, ''),
+          { indent: bulletIndent }
+        )
+
+        return
+      }
+
+      // Numbered lists.
+      if (/^\d+\.\s/.test(line)) {
+        writeLine(line, { indent: bulletIndent })
+        return
+      }
+
+      // Normal paragraphs.
+      writeLine(line)
     })
 
-    y += 10
+    y += 7
   }
 
   // --------------------------------
@@ -393,6 +654,7 @@ function handleDownloadPDF() {
     checkPageSpace(22)
 
     doc.setFillColor(248, 248, 250)
+
     doc.roundedRect(
       margin,
       y - 6,
@@ -403,14 +665,25 @@ function handleDownloadPDF() {
       'F'
     )
 
+    doc.setCharSpace(0)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(10)
     doc.setTextColor(...colors.dark)
 
-    doc.text('Detected risk level:', margin + 5, y + 3)
+    doc.text(
+      'Detected risk level:',
+      margin + 5,
+      y + 3
+    )
 
+    doc.setCharSpace(0)
     doc.setTextColor(...riskColor)
-    doc.text(riskLevel, margin + 48, y + 3)
+
+    doc.text(
+      riskLevel,
+      margin + 48,
+      y + 3
+    )
 
     y += 20
   }
@@ -441,16 +714,33 @@ function handleDownloadPDF() {
   doc.setFillColor(...colors.navy)
   doc.rect(0, 0, pageWidth, 35, 'F')
 
+  doc.setCharSpace(0)
   doc.setTextColor(255, 255, 255)
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(17)
-  doc.text('Important Disclaimer', margin, 23)
+  doc.setFontSize(16)
+
+  doc.text(
+    'Important Disclaimer',
+    margin,
+    21
+  )
+
+  doc.setDrawColor(180, 160, 225)
+  doc.setLineWidth(0.5)
+
+  doc.line(
+    margin,
+    29,
+    pageWidth - margin,
+    29
+  )
 
   y = 60
 
   doc.setTextColor(...colors.dark)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(11)
+  doc.setCharSpace(0)
 
   const disclaimer =
     'This report has been generated by LegalLens using artificial intelligence. ' +
@@ -475,7 +765,9 @@ function handleDownloadPDF() {
       y = 30
     }
 
+    doc.setCharSpace(0)
     doc.text(line, margin, y)
+
     y += 7
   })
 
@@ -488,28 +780,39 @@ function handleDownloadPDF() {
   for (let page = 2; page <= totalPages; page++) {
     doc.setPage(page)
 
-    // Header
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9)
-    doc.setTextColor(...colors.navy)
+    // Header — skip the final disclaimer page.
+    if (page !== totalPages) {
+      doc.setCharSpace(0)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(9)
+      doc.setTextColor(...colors.navy)
 
-    doc.text('LegalLens', margin, 15)
+      doc.text('LegalLens', margin, 15)
 
-    doc.setFont('helvetica', 'normal')
-    doc.setTextColor(...colors.grey)
+      doc.setCharSpace(0)
+      doc.setFont('helvetica', 'normal')
+      doc.setTextColor(...colors.grey)
 
-    doc.text(
-      'AI Contract Analysis Report',
-      pageWidth - margin,
-      15,
-      { align: 'right' }
-    )
+      doc.text(
+        'AI Contract Analysis Report',
+        pageWidth - margin,
+        15,
+        { align: 'right' }
+      )
 
+      doc.setDrawColor(220, 220, 230)
+
+      doc.line(
+        margin,
+        20,
+        pageWidth - margin,
+        20
+      )
+    }
+
+    // Footer.
     doc.setDrawColor(220, 220, 230)
-    doc.line(margin, 20, pageWidth - margin, 20)
 
-    // Footer
-    doc.setDrawColor(220, 220, 230)
     doc.line(
       margin,
       pageHeight - 18,
@@ -517,6 +820,8 @@ function handleDownloadPDF() {
       pageHeight - 18
     )
 
+    doc.setCharSpace(0)
+    doc.setFont('helvetica', 'normal')
     doc.setFontSize(8)
     doc.setTextColor(...colors.grey)
 
@@ -525,6 +830,8 @@ function handleDownloadPDF() {
       margin,
       pageHeight - 10
     )
+
+    doc.setCharSpace(0)
 
     doc.text(
       `Page ${page} of ${totalPages}`,
@@ -753,107 +1060,126 @@ function handleDownloadPDF() {
   }
 
   // LOGIN / SIGNUP SCREEN
-  if (!user) {
+// PUBLIC HOMEPAGE / LOGIN / SIGNUP
+if (!user) {
+  if (!showAuth) {
     return (
-      <div className="app">
-        <nav className="navbar">
-          <h2>⚖️ LegalLens</h2>
-          <span>AI Contract Analyser</span>
-        </nav>
-
-        <main className="main">
-          <section className="hero">
-            <p className="tagline">SMARTER CONTRACT ANALYSIS</p>
-
-            <h1>
-              Understand your contracts<br />
-              with confidence.
-            </h1>
-
-            <p>
-              Create an account or log in to analyse
-              your legal contracts with AI.
-            </p>
-          </section>
-
-          <section className="upload-card">
-            <h2>
-              {authMode === 'login'
-                ? 'Welcome Back'
-                : 'Create Your Account'}
-            </h2>
-
-            <p>
-              {authMode === 'login'
-                ? 'Log in to continue to LegalLens.'
-                : 'Sign up to get started with LegalLens.'}
-            </p>
-
-            <form onSubmit={handleAuth}>
-              {authMode === 'register' && (
-                <input
-                  type="text"
-                  placeholder="Full Name"
-                  value={fullName}
-                  onChange={e => setFullName(e.target.value)}
-                  required
-                />
-              )}
-
-              <input
-                type="email"
-                placeholder="Email Address"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                required
-              />
-
-              <input
-                type="password"
-                placeholder="Password"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                required
-              />
-
-              <button
-                className="analyze-button"
-                type="submit"
-              >
-                {authMode === 'login'
-                  ? 'Log In'
-                  : 'Create Account'}
-              </button>
-            </form>
-
-            {error && (
-              <p className="error-message">{error}</p>
-            )}
-
-            <p>
-              {authMode === 'login'
-                ? "Don't have an account?"
-                : 'Already have an account?'}
-            </p>
-
-            <button
-              className="upload-button"
-              onClick={() => {
-                setAuthMode(
-                  authMode === 'login' ? 'register' : 'login'
-                )
-                setError('')
-              }}
-            >
-              {authMode === 'login'
-                ? 'Sign Up'
-                : 'Log In'}
-            </button>
-          </section>
-        </main>
-      </div>
+      <PublicHome
+        onLogin={() => {
+          setAuthMode('login')
+          setError('')
+          setShowAuth(true)
+        }}
+        onSignup={() => {
+          setAuthMode('register')
+          setError('')
+          setShowAuth(true)
+        }}
+        onDemo={() => {
+          setShowAuth(true)
+          setAuthMode('login')
+          setError('')
+        }}
+      />
     )
   }
+
+  return (
+    <div className="app">
+      <nav className="navbar">
+        <h2>⚖️ LegalLens</h2>
+        <span>AI Contract Analyser</span>
+      </nav>
+
+      <main className="main">
+        <section className="hero">
+          <p className="tagline">SMARTER CONTRACT ANALYSIS</p>
+          <h1>
+            Understand your contracts<br />
+            with confidence.
+          </h1>
+          <p>
+            Create an account or log in to analyse
+            your legal contracts with AI.
+          </p>
+        </section>
+
+        <section className="upload-card">
+          <h2>
+            {authMode === 'login'
+              ? 'Welcome Back'
+              : 'Create Your Account'}
+          </h2>
+
+          <p>
+            {authMode === 'login'
+              ? 'Log in to continue to LegalLens.'
+              : 'Sign up to get started with LegalLens.'}
+          </p>
+
+          <form onSubmit={handleAuth}>
+            {authMode === 'register' && (
+              <input
+                type="text"
+                placeholder="Full Name"
+                value={fullName}
+                onChange={e => setFullName(e.target.value)}
+                required
+              />
+            )}
+
+            <input
+              type="email"
+              placeholder="Email Address"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              required
+            />
+
+            <input
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              required
+            />
+
+            <button className="analyze-button" type="submit">
+              {authMode === 'login' ? 'Log In' : 'Create Account'}
+            </button>
+          </form>
+
+          {error && <p className="error-message">{error}</p>}
+
+          <p>
+            {authMode === 'login'
+              ? "Don't have an account?"
+              : 'Already have an account?'}
+          </p>
+
+          <button
+            className="upload-button"
+            onClick={() => {
+              setAuthMode(
+                authMode === 'login' ? 'register' : 'login'
+              )
+              setError('')
+            }}
+          >
+            {authMode === 'login' ? 'Sign Up' : 'Log In'}
+          </button>
+
+          <button
+            className="upload-button"
+            onClick={() => setShowAuth(false)}
+          >
+            ← Back to Home
+          </button>
+        </section>
+      </main>
+    </div>
+  )
+}
 
   const totalContracts = myContracts.length
 
