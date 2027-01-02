@@ -1095,8 +1095,7 @@ if (!user) {
         <section className="hero">
           <p className="tagline">SMARTER CONTRACT ANALYSIS</p>
           <h1>
-            Understand your contracts<br />
-            with confidence.
+            Understand your contracts with confidence.
           </h1>
           <p>
             Create an account or log in to analyse

@@ -37,15 +37,16 @@ function PublicHome({ onLogin, onSignup, onDemo }) {
             </div>
 
             <h1>
-              Understand your contracts.
-              <span> Make smarter decisions.</span>
-            </h1>
+  AI contract analysis made easier.
+  <span> Understand before you sign.</span>
+</h1>
 
-            <p>
-              LegalLens transforms complex legal documents into
-              clear summaries, identifies potential risks, and
-              helps you understand what matters before you sign.
-            </p>
+<p>
+  LegalLens is an AI contract analyzer that helps you
+  review PDF and DOCX agreements. Get clear contract
+  summaries, identify potential risks, understand key
+  obligations, and ask questions about your documents.
+</p>
 
             <div className="hero-actions">
               <button
