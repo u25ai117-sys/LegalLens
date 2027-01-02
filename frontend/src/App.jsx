@@ -1379,13 +1379,13 @@ if (!user) {
               <p>
                 Uploaded: {
                   contract.created_at
-                    ? new Date(
-                        contract.created_at + 'Z'
-                      ).toLocaleString('en-IN', {
-                        timeZone: 'Asia/Kolkata'
-                      })
-                    : 'Date unavailable'
-                }
+                  ? new Date(
+                  contract.created_at
+                  ).toLocaleString('en-IN', {
+                  timeZone: 'Asia/Kolkata'
+            })
+              : 'Date unavailable'
+}
               </p>
 
               <div className="contract-actions">
