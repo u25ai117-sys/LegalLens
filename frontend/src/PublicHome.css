@@ -216,7 +216,7 @@
   font-size: 30px;
 }
 
-.document-card h3 {
+.document-card h2 {
   margin: 0 0 5px;
   color: var(--navy);
   font-size: 21px;
@@ -394,7 +394,7 @@
 .public-footer {
   padding: 35px 20px;
   background: #fff;
-  color: #94a3b8;
+  color: #64748b;
   text-align: center;
   font-size: 13px;
   line-height: 1.8;

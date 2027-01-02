@@ -80,7 +80,7 @@ function PublicHome({ onLogin, onSignup, onDemo }) {
 
               <div className="document-icon">📄</div>
 
-              <h3>Residential Agreement</h3>
+              <h2>Residential Agreement</h2>
               <p className="document-description">
                 AI-powered contract overview
               </p>
